@@ -42,6 +42,9 @@ services:
       AWS_ACCESS_KEY_ID: local                    # the local server accepts any credentials
       AWS_SECRET_ACCESS_KEY: local
       AWS_DEFAULT_REGION: us-east-1
+      # Recent AWS SDKs add CRC checksums that some S3-compatible servers reject
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
       PYTHONPATH: /opt/airflow/src                # so the DAG can "import extract, transform, load"
     volumes:
       - ./dags:/opt/airflow/dags                  # edit a DAG on your PC -> Airflow sees it
@@ -105,7 +108,34 @@ services:
     ports:
       - "8333:8333"                             # S3 API
 
+  # ---------------------------------------------------------------------------
+  # Lesson 13 - Spark batch job on the lake history. Not started by "up":
+  # run it on demand with   docker compose run --rm spark
+  # ---------------------------------------------------------------------------
+  spark:
+    image: spark:4.1.1-python3                  # official image: Spark 4.1.1, Java 17, Python 3
+    profiles: ["jobs"]
+    user: root                                  # lets the job write its download cache to the volume
+    depends_on:
+      - seaweedfs
+    environment:
+      DATA_LAKE_PATH: s3://commodity-lake
+      S3_ENDPOINT_URL: http://seaweedfs:8333
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      AWS_DEFAULT_REGION: us-east-1
+    volumes:
+      - ./src:/opt/project/src
+      - spark_ivy:/tmp/.ivy2                    # downloaded connector jars, kept between runs
+    # hadoop-aws = the S3 connector ("s3a://"); its version must match Spark's Hadoop (3.4.2)
+    command: >
+      /opt/spark/bin/spark-submit --master local[*]
+      --packages org.apache.hadoop:hadoop-aws:3.4.2
+      --conf spark.jars.ivy=/tmp/.ivy2
+      /opt/project/src/spark_analytics.py
+
 volumes:
   postgres_data:
+  spark_ivy:
   seaweedfs_data:
   clickhouse_data:

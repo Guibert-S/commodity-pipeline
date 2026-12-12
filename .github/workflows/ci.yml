@@ -39,8 +39,14 @@ jobs:
           python-version: "3.12"
           cache: pip                       # re-use downloaded packages between runs
 
+      - name: Install Java (for the Spark tests)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Install dependencies
-        run: pip install -r requirements.txt ruff
+        run: pip install -r requirements.txt -r requirements-spark.txt ruff
 
       - name: Lint (ruff)
         run: ruff check src tests dags
