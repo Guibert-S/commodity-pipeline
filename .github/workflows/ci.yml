@@ -1,0 +1,55 @@
+# Continuous Integration: runs automatically on every push and every pull request.
+# A red cross on GitHub = something is broken; a green tick = lint + all tests passed.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    # A throw-away PostgreSQL, started for this job only, destroyed at the end
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: warehouse
+          POSTGRES_PASSWORD: warehouse
+          POSTGRES_DB: warehouse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U warehouse"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      TEST_WAREHOUSE_DSN: postgresql://warehouse:warehouse@localhost:5432/warehouse
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip                       # re-use downloaded packages between runs
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt ruff
+
+      - name: Lint (ruff)
+        run: ruff check src tests dags
+
+      - name: Create the warehouse schema
+        run: psql "$TEST_WAREHOUSE_DSN" -v ON_ERROR_STOP=1 -f sql/init/01_warehouse.sql
+
+      - name: Run all tests (unit + integration)
+        run: pytest -v
+
+      - name: Check docker-compose.yml is valid
+        run: docker compose config --quiet

@@ -1,0 +1,10 @@
+# Tool configuration (read by ruff). pytest settings live in pytest.ini
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+# E/W = style errors and warnings, F = real bugs (unused imports, undefined names), I = import order
+select = ["E", "W", "F", "I"]
+

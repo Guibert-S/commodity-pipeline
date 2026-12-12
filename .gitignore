@@ -1,0 +1,10 @@
+.venv/
+data/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env
+# personal files, not part of the portfolio
+CLAUDE.md
+publish.ps1

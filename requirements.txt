@@ -1,0 +1,6 @@
+yfinance
+pandas
+pytest
+psycopg[binary]
+confluent-kafka
+clickhouse-connect
