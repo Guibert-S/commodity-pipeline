@@ -103,11 +103,11 @@ def find_ohlc_anomalies(df: pd.DataFrame) -> pd.DataFrame:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    from pathlib import Path
+    import storage
 
     # 1. Warning checks on the latest staging file
-    latest = sorted(Path("data/staging/prices").glob("ingest_date=*/prices.csv"))[-1]
-    anomalies = find_ohlc_anomalies(pd.read_csv(latest))
+    latest = storage.latest_partition(storage.data_lake(), "staging/prices")
+    anomalies = find_ohlc_anomalies(storage.read_parquet(latest))
     for row in anomalies.itertuples():
         log.warning("OHLC anomaly: %s %s close=%s outside [%s, %s]",
                     row.ticker, row.trade_date, row.close, row.low, row.high)

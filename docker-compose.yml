@@ -25,6 +25,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      seaweedfs:
+        condition: service_started
     environment:
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       # Airflow's own metadata goes to the "airflow" database (sql/init/00_airflow.sql)
@@ -33,12 +35,17 @@ services:
       AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"   # local dev only: no login screen
       # Our pipeline code: inside Docker the database is "postgres", not "localhost"
       WAREHOUSE_DSN: postgresql://warehouse:warehouse@postgres:5432/warehouse
-      DATA_LAKE_PATH: /opt/airflow/data
+      # Lesson 12: the data lake is an S3 bucket on the local S3 server (seaweedfs).
+      # On real AWS: same DATA_LAKE_PATH, remove S3_ENDPOINT_URL, use real credentials.
+      DATA_LAKE_PATH: s3://commodity-lake
+      S3_ENDPOINT_URL: http://seaweedfs:8333
+      AWS_ACCESS_KEY_ID: local                    # the local server accepts any credentials
+      AWS_SECRET_ACCESS_KEY: local
+      AWS_DEFAULT_REGION: us-east-1
       PYTHONPATH: /opt/airflow/src                # so the DAG can "import extract, transform, load"
     volumes:
       - ./dags:/opt/airflow/dags                  # edit a DAG on your PC -> Airflow sees it
       - ./src:/opt/airflow/src                    # your extract / transform / load modules
-      - ./data:/opt/airflow/data                  # raw + staging files, visible on your PC
     ports:
       - "8080:8080"
 
@@ -85,6 +92,20 @@ services:
         soft: 262144
         hard: 262144
 
+  # ---------------------------------------------------------------------------
+  # Lesson 12 - S3-compatible object storage for the data lake (raw + staging).
+  # SeaweedFS speaks the S3 API: the code is the same as for AWS S3.
+  # (MinIO, the usual choice, stopped publishing Docker images in Oct 2025.)
+  # ---------------------------------------------------------------------------
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    command: server -s3 -dir=/data              # master + volume + filer + S3 gateway in one process
+    volumes:
+      - seaweedfs_data:/data
+    ports:
+      - "8333:8333"                             # S3 API
+
 volumes:
   postgres_data:
+  seaweedfs_data:
   clickhouse_data:

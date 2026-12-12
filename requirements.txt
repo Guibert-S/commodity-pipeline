@@ -1,6 +1,9 @@
 yfinance
 pandas
+pyarrow
+s3fs
 pytest
+moto[server]
 psycopg[binary]
 confluent-kafka
 clickhouse-connect

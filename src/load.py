@@ -11,10 +11,11 @@ Run with:  python src/load.py
 
 import logging
 import os
-from pathlib import Path
 
 import pandas as pd
 import psycopg
+
+import storage
 
 log = logging.getLogger(__name__)
 
@@ -90,8 +91,8 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
     # Load the most recent staging partition (run src/transform.py first)
-    latest = sorted(Path("data/staging/prices").glob("ingest_date=*/prices.csv"))[-1]
-    df = pd.read_csv(latest)
+    latest = storage.latest_partition(storage.data_lake(), "staging/prices")
+    df = storage.read_parquet(latest)
     log.info("Loading %s (%d rows)", latest, len(df))
 
     with psycopg.connect(DSN) as conn:

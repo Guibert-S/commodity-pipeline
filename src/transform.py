@@ -5,9 +5,10 @@ Run the tests with:  pytest -v
 """
 
 import logging
-from pathlib import Path
 
 import pandas as pd
+
+import storage
 
 log = logging.getLogger(__name__)
 
@@ -63,23 +64,19 @@ def clean_prices(raw: pd.DataFrame) -> pd.DataFrame:
     return df.sort_values(["ticker", "trade_date"]).reset_index(drop=True)
 
 
-def transform_file(raw_path: Path, data_lake: Path) -> Path:
-    """Read a raw file, clean it, write it to data_lake/staging/prices/<same partition>/prices.csv"""
-    raw = pd.read_csv(raw_path)
-    clean = clean_prices(raw)
+def transform_file(raw_path: str, data_lake: str) -> str:
+    """Read a raw file, clean it, write it to <data_lake>/staging/prices/<same partition>/prices.parquet"""
+    clean = clean_prices(storage.read_parquet(raw_path))
 
-    partition = raw_path.parent.name            # e.g. "ingest_date=2026-12-12"
-    folder = data_lake / "staging" / "prices" / partition
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / "prices.csv"
-    clean.to_csv(path, index=False)
+    partition = raw_path.rstrip("/").split("/")[-2]     # e.g. "ingest_date=2026-12-12"
+    path = storage.join(data_lake, "staging", "prices", partition, "prices.parquet")
+    storage.write_parquet(clean, path)
     log.info("Staging file written: %s (%d rows)", path, len(clean))
     return path
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    # Transform the most recent raw partition
-    latest = sorted(Path("data/raw/prices").glob("ingest_date=*/prices.csv"))[-1]
-    out = transform_file(latest, Path("data"))
-    print(pd.read_csv(out).head(10))
+    lake = storage.data_lake()
+    out = transform_file(storage.latest_partition(lake, "raw/prices"), lake)
+    print(storage.read_parquet(out).head(10))
