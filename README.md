@@ -39,9 +39,11 @@ flowchart LR
 
 **Data model** (`sql/init/01_warehouse.sql`): `dim_commodity` (one row per commodity) and `fact_daily_price` (grain: one close per commodity per trading day, composite primary key), plus a `v_daily_price` view computing daily returns with a window function.
 
-## Fundamentals: CFTC Commitments of Traders
+## Fundamentals: CFTC positioning and EIA inventories
 
 A weekly DAG (`commodity_fundamentals_weekly`, Fridays 23:00 UTC) loads the CFTC *Disaggregated, futures only* report from the public Socrata API: open interest and the long/short positions of producers, swap dealers and managed money for each contract (`src/cot.py`). Same pattern as prices: raw and staging Parquet in the lake, idempotent upsert into `fact_cot_positions`, quality checks (stale reports, positions above open interest). The `v_cot_net` view exposes net speculative positioning, its share of open interest and its weekly change.
+
+The same DAG loads the EIA weekly inventories (`src/eia.py`, API v2): US commercial crude, gasoline and distillate stocks, and Lower 48 natural gas storage, into `fact_eia_inventory`. The `v_eia_inventory` view adds the weekly build or draw and the distance to the 5-year average for the same week, the way the market reads the report. The EIA API key lives in a local `.env` file (see `.env.example`), never in Git.
 
 Schema changes on an existing warehouse go through idempotent SQL migrations (`sql/migrations/`, applied by `src/migrate.py` at the start of the DAG).
 
@@ -74,7 +76,7 @@ Overlapping daily ingestions are de-duplicated with a window function (latest `i
 
 ## Run it locally
 
-Requirements: Docker Desktop, Python 3.11+.
+Requirements: Docker Desktop, Python 3.11+, a free EIA API key (copy `.env.example` to `.env` and fill it in).
 
 ```bash
 docker compose up -d --build          # PostgreSQL, Airflow, Kafka, ClickHouse, SeaweedFS (S3)
@@ -100,7 +102,8 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push: ruff lint, unit 
 - [x] Raw and staging zones on S3 (SeaweedFS locally), Parquet instead of CSV
 - [x] Spark analytics on the full history (gold layer)
 - [x] CFTC Commitments of Traders (weekly positioning)
-- [ ] EIA weekly inventories (crude, products, natural gas storage)
+- [x] EIA weekly inventories (crude, products, natural gas storage)
+- [ ] Spark: price reaction to inventory surprises and positioning
 - [ ] Alerting on failed runs (Telegram)
 - [ ] Live market data feed for the streaming path
 - [ ] Deployment on AWS / Kubernetes
