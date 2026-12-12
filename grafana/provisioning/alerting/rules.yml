@@ -1,0 +1,298 @@
+# Lesson 16 - alert rules. Each rule runs a SQL query that COUNTS bad rows (same rules
+# as src/quality.py): A = the query, B = its last value, C = fires when B > 0.
+apiVersion: 1
+groups:
+- orgId: 1
+  name: data-freshness
+  folder: Commodity pipeline
+  interval: 5m
+  rules:
+  - uid: stale-prices
+    title: Stale commodity prices
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: warehouse
+      model:
+        refId: A
+        editorMode: code
+        rawQuery: true
+        format: table
+        rawSql: "SELECT count(*) AS bad FROM dim_commodity d WHERE NOT EXISTS (\n  SELECT 1 FROM fact_daily_price f WHERE f.commodity_id = d.commodity_id AND f.trade_date >= current_date - 7)"
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        datasource:
+          type: __expr__
+          uid: __expr__
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+        datasource:
+          type: __expr__
+          uid: __expr__
+    noDataState: OK
+    execErrState: Error
+    for: 10m
+    annotations:
+      summary: 'Some commodities have no price in the last 7 days: check the daily DAG.'
+    labels:
+      severity: warning
+  - uid: stale-cot
+    title: Stale CFTC positions
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: warehouse
+      model:
+        refId: A
+        editorMode: code
+        rawQuery: true
+        format: table
+        rawSql: "SELECT count(*) AS bad FROM dim_commodity d WHERE d.cftc_code IS NOT NULL AND NOT EXISTS (\n  SELECT 1 FROM fact_cot_positions c WHERE c.commodity_id = d.commodity_id AND c.report_date\
+          \ >= current_date - 10)"
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        datasource:
+          type: __expr__
+          uid: __expr__
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+        datasource:
+          type: __expr__
+          uid: __expr__
+    noDataState: OK
+    execErrState: Error
+    for: 10m
+    annotations:
+      summary: 'Some commodities have no CFTC report in the last 10 days: check the weekly DAG.'
+    labels:
+      severity: warning
+  - uid: stale-eia
+    title: Stale EIA inventories
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: warehouse
+      model:
+        refId: A
+        editorMode: code
+        rawQuery: true
+        format: table
+        rawSql: "SELECT count(*) AS bad FROM dim_eia_series s WHERE NOT EXISTS (\n  SELECT 1 FROM fact_eia_inventory f WHERE f.series_id = s.series_id AND f.week_ending >= current_date - 14)"
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        datasource:
+          type: __expr__
+          uid: __expr__
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+        datasource:
+          type: __expr__
+          uid: __expr__
+    noDataState: OK
+    execErrState: Error
+    for: 10m
+    annotations:
+      summary: 'Some EIA series have no value in the last 14 days: check the weekly DAG and the API key.'
+    labels:
+      severity: warning
+- orgId: 1
+  name: data-quality
+  folder: Commodity pipeline
+  interval: 5m
+  rules:
+  - uid: extreme-moves
+    title: Extreme daily price moves
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: warehouse
+      model:
+        refId: A
+        editorMode: code
+        rawQuery: true
+        format: table
+        rawSql: SELECT count(*) AS bad FROM v_daily_price WHERE abs(daily_return) > 0.5 AND trade_date >= current_date - 30
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        datasource:
+          type: __expr__
+          uid: __expr__
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+        datasource:
+          type: __expr__
+          uid: __expr__
+    noDataState: OK
+    execErrState: Error
+    for: 10m
+    annotations:
+      summary: 'Daily moves above 50% in the last 30 days: data error or real market event?'
+    labels:
+      severity: warning
+  - uid: cot-above-oi
+    title: CFTC positions above open interest
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: warehouse
+      model:
+        refId: A
+        editorMode: code
+        rawQuery: true
+        format: table
+        rawSql: 'SELECT count(*) AS bad FROM fact_cot_positions
+
+          WHERE greatest(prod_long, prod_short, swap_long, swap_short, mm_long, mm_short) > open_interest'
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        datasource:
+          type: __expr__
+          uid: __expr__
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+        datasource:
+          type: __expr__
+          uid: __expr__
+    noDataState: OK
+    execErrState: Error
+    for: 10m
+    annotations:
+      summary: 'CFTC rows where one category holds more than the whole open interest.'
+    labels:
+      severity: warning
+- orgId: 1
+  name: pipeline-runs
+  folder: Commodity pipeline
+  interval: 5m
+  rules:
+  - uid: failed-dag-runs
+    title: Failed Airflow DAG runs
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: airflow-db
+      model:
+        refId: A
+        editorMode: code
+        rawQuery: true
+        format: table
+        rawSql: SELECT count(*) AS bad FROM dag_run WHERE state = 'failed' AND end_date > now() - interval '1 day'
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        datasource:
+          type: __expr__
+          uid: __expr__
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+        datasource:
+          type: __expr__
+          uid: __expr__
+    noDataState: OK
+    execErrState: Error
+    for: 0m
+    annotations:
+      summary: 'Airflow DAG runs failed in the last 24 hours: open the Airflow UI (localhost:8080).'
+    labels:
+      severity: critical

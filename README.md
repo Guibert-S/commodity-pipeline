@@ -77,6 +77,8 @@ Three dashboards at http://localhost:3000, provisioned from `grafana/` (data sou
 
 The CI runs every PostgreSQL query of the dashboards against the test warehouse, so a schema change cannot silently break a panel.
 
+**Alerting** (`grafana/provisioning/alerting/`): provisioned alert rules evaluate every 5 minutes (stale prices, stale CFTC or EIA data, extreme moves, inconsistent positions, failed Airflow DAG runs read from the Airflow metadata database) and notify a Telegram chat. The bot token and chat id come from `.env`.
+
 ## Design decisions
 
 - **Idempotent loads.** The composite key `(commodity_id, trade_date)` plus an upsert means any run, retry or backfill can be replayed without duplicates.
@@ -108,7 +110,7 @@ Requirements: Docker Desktop (about 6 GB of free disk for all images), Python 3.
 git clone https://github.com/Guibert-S/commodity-pipeline.git
 cd commodity-pipeline
 cp .env.example .env            # Windows: copy .env.example .env
-# edit .env and set EIA_API_KEY=<your key>
+# edit .env: EIA_API_KEY, and optionally TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID for alerts
 ```
 
 ### 2. Start the platform
@@ -201,6 +203,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push: ruff lint, unit 
 - [x] CFTC Commitments of Traders (weekly positioning)
 - [x] EIA weekly inventories (crude, products, natural gas storage)
 - [x] Grafana dashboards as code (markets, real time, pipeline health)
+- [x] Alerting to Telegram (data freshness, quality, failed DAG runs)
 - [ ] Spark: price reaction to inventory surprises and positioning
 - [ ] Alerting on failed runs (Telegram)
 - [ ] Live market data feed for the streaming path

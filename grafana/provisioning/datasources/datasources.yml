@@ -16,6 +16,18 @@ datasources:
       postgresVersion: 1600
     isDefault: true
 
+  - name: Airflow metadata (PostgreSQL)   # lesson 16: alert on failed DAG runs
+    uid: airflow-db
+    type: grafana-postgresql-datasource
+    url: postgres:5432
+    user: warehouse
+    secureJsonData:
+      password: warehouse
+    jsonData:
+      database: airflow
+      sslmode: disable
+      postgresVersion: 1600
+
   - name: Ticks (ClickHouse)
     uid: clickhouse
     type: grafana-clickhouse-datasource  # plugin installed by GF_PLUGINS_PREINSTALL

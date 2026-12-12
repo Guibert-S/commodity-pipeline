@@ -1,0 +1,15 @@
+# Lesson 16 - where alerts are sent. The bot token and chat id come from the .env file
+# (environment variables expanded by Grafana at startup): no secret in Git.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: telegram
+    receivers:
+      - uid: telegram-pipeline
+        type: telegram
+        settings:
+          bottoken: $TELEGRAM_BOT_TOKEN
+          chatid: $TELEGRAM_CHAT_ID
+          parse_mode: HTML
+        disableResolveMessage: false        # also send a message when the problem is solved

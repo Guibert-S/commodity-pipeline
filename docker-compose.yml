@@ -155,6 +155,10 @@ services:
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_PLUGINS_PREINSTALL: grafana-clickhouse-datasource   # downloaded at first start
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/markets.json
+      # Lesson 16 - Telegram alerts, from the .env file. Placeholders keep Grafana starting
+      # when they are not set yet (alerts are then visible in the UI but not sent).
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-not-configured}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-0}
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning   # data sources + dashboard provider
       - ./grafana/dashboards:/var/lib/grafana/dashboards   # the dashboards, as JSON

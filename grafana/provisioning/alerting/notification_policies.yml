@@ -1,0 +1,10 @@
+# Lesson 16 - how alerts are grouped and how often they are repeated.
+apiVersion: 1
+
+policies:
+  - orgId: 1
+    receiver: telegram
+    group_by: ["alertname"]
+    group_wait: 30s          # wait a little to group alerts that fire together
+    group_interval: 5m
+    repeat_interval: 12h     # remind twice a day while the problem lasts, not every 5 minutes

@@ -56,3 +56,27 @@ def test_postgres_panel_query_runs(sql):
     sql = re.sub(r"\$__timeFilter\((\w+)\)", r"\1 BETWEEN '2000-01-01' AND '2100-01-01'", sql)
     with psycopg.connect(DSN) as conn:
         conn.execute(sql).fetchall()
+
+
+# ----------------------------------------------------------------- lesson 16: alert rules
+RULES_FILE = ROOT / "provisioning" / "alerting" / "rules.yml"
+RULES = [r for g in yaml.safe_load(RULES_FILE.read_text())["groups"] for r in g["rules"]]
+
+
+@pytest.mark.parametrize("rule", RULES, ids=lambda r: r["uid"])
+def test_alert_rule_is_consistent(rule):
+    ref_ids = {d["refId"] for d in rule["data"]}
+    assert rule["condition"] in ref_ids
+    assert rule["data"][0]["datasourceUid"] in PROVISIONED_UIDS
+    assert "$" not in rule["annotations"]["summary"], "a $ would be replaced by an environment variable"
+
+
+@pytest.mark.skipif(not DSN, reason="needs a test PostgreSQL (TEST_WAREHOUSE_DSN)")
+@pytest.mark.parametrize(
+    "rule", [r for r in RULES if r["data"][0]["datasourceUid"] == "warehouse"], ids=lambda r: r["uid"]
+)
+def test_alert_rule_query_runs(rule):
+    import psycopg
+
+    with psycopg.connect(DSN) as conn:
+        assert conn.execute(rule["data"][0]["model"]["rawSql"]).fetchone()[0] >= 0
