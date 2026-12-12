@@ -39,6 +39,12 @@ flowchart LR
 
 **Data model** (`sql/init/01_warehouse.sql`): `dim_commodity` (one row per commodity) and `fact_daily_price` (grain: one close per commodity per trading day, composite primary key), plus a `v_daily_price` view computing daily returns with a window function.
 
+## Fundamentals: CFTC Commitments of Traders
+
+A weekly DAG (`commodity_fundamentals_weekly`, Fridays 23:00 UTC) loads the CFTC *Disaggregated, futures only* report from the public Socrata API: open interest and the long/short positions of producers, swap dealers and managed money for each contract (`src/cot.py`). Same pattern as prices: raw and staging Parquet in the lake, idempotent upsert into `fact_cot_positions`, quality checks (stale reports, positions above open interest). The `v_cot_net` view exposes net speculative positioning, its share of open interest and its weekly change.
+
+Schema changes on an existing warehouse go through idempotent SQL migrations (`sql/migrations/`, applied by `src/migrate.py` at the start of the DAG).
+
 ## Spark analytics (gold layer)
 
 `src/backfill.py` loads several years of history through the same extract / transform / load functions as the DAG. `src/spark_analytics.py` (PySpark) then reads every staging partition of the lake and builds the mart:
@@ -93,6 +99,8 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push: ruff lint, unit 
 
 - [x] Raw and staging zones on S3 (SeaweedFS locally), Parquet instead of CSV
 - [x] Spark analytics on the full history (gold layer)
+- [x] CFTC Commitments of Traders (weekly positioning)
+- [ ] EIA weekly inventories (crude, products, natural gas storage)
 - [ ] Alerting on failed runs (Telegram)
 - [ ] Live market data feed for the streaming path
 - [ ] Deployment on AWS / Kubernetes
