@@ -32,7 +32,8 @@ def test_local_round_trip(tmp_path):
 
 def test_latest_partition_local(tmp_path):
     for day in ["2026-12-10", "2026-12-11"]:
-        storage.write_parquet(sample(), storage.join(str(tmp_path), "staging", "prices", f"ingest_date={day}", "p.parquet"))
+        path = storage.join(str(tmp_path), "staging", "prices", f"ingest_date={day}", "p.parquet")
+        storage.write_parquet(sample(), path)
 
     assert "ingest_date=2026-12-11" in storage.latest_partition(str(tmp_path), "staging/prices")
 
