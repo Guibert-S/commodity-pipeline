@@ -3,6 +3,7 @@ pandas
 pyarrow
 s3fs
 pytest
+pyyaml
 moto[server]
 psycopg[binary]
 confluent-kafka

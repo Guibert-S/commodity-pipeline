@@ -1,0 +1,10 @@
+# Lesson 15 - load every dashboard JSON file of /var/lib/grafana/dashboards at startup.
+apiVersion: 1
+
+providers:
+  - name: commodity-pipeline
+    folder: Commodity pipeline
+    type: file
+    allowUiUpdates: true                 # you can edit in the UI, then export the JSON back to Git
+    options:
+      path: /var/lib/grafana/dashboards

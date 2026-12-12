@@ -4,7 +4,7 @@
 
 End-to-end data platform for commodity futures (energy, metals, grains, softs), with a **daily batch pipeline** orchestrated by Airflow and a **real-time streaming path** through Kafka into ClickHouse.
 
-**Stack:** Python · SQL · PostgreSQL · Apache Airflow · Apache Spark · Apache Kafka · ClickHouse · S3 / Parquet · Docker · pytest · GitHub Actions
+**Stack:** Python · SQL · PostgreSQL · Apache Airflow · Apache Spark · Apache Kafka · ClickHouse · S3 / Parquet · Grafana · Docker · pytest · GitHub Actions
 
 ## Architecture
 
@@ -65,6 +65,18 @@ Overlapping daily ingestions are de-duplicated with a window function (latest `i
 - `src/stream_consumer.py` reads the topic in a consumer group and writes to ClickHouse in batches (500 messages or 2 s). Offsets are committed **after** the write: at-least-once delivery.
 - `clickhouse/queries.sql`: 1-minute OHLC candles with `argMin` / `argMax`.
 
+## Dashboards (Grafana)
+
+Three dashboards at http://localhost:3000, provisioned from `grafana/` (data sources and dashboards are JSON/YAML in Git, nothing configured by hand):
+
+| Dashboard | Source | Content |
+| --- | --- | --- |
+| Commodity markets | PostgreSQL | Close price, 20-day volatility, performance table, managed-money positioning (CFTC), crude and gas stocks vs 5-year average (EIA) |
+| Real-time ticks | ClickHouse | Live price, 1-minute candles, ticks per minute, stream freshness; refreshed every 5 s |
+| Pipeline health | PostgreSQL | The quality rules as green/red tiles, freshness of every source, rows loaded per day |
+
+The CI runs every PostgreSQL query of the dashboards against the test warehouse, so a schema change cannot silently break a panel.
+
 ## Design decisions
 
 - **Idempotent loads.** The composite key `(commodity_id, trade_date)` plus an upsert means any run, retry or backfill can be replayed without duplicates.
@@ -87,6 +99,7 @@ pip install -r requirements.txt
 - **Batch:** open http://localhost:8080, enable `commodity_prices_daily`, trigger a run.
 - **Streaming:** run `python src/stream_producer.py` and `python src/stream_consumer.py` in two terminals, then query ClickHouse at http://localhost:8123/play.
 - **History + Spark:** `docker compose exec airflow python /opt/airflow/src/backfill.py --years 5`, then `docker compose run --rm spark`.
+- **Dashboards:** http://localhost:3000 (admin / admin).
 - **Warehouse:** `docker compose exec postgres psql -U warehouse -d warehouse -c "SELECT * FROM v_daily_price ORDER BY trade_date DESC LIMIT 10;"`
 
 ## Tests and CI
@@ -103,6 +116,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push: ruff lint, unit 
 - [x] Spark analytics on the full history (gold layer)
 - [x] CFTC Commitments of Traders (weekly positioning)
 - [x] EIA weekly inventories (crude, products, natural gas storage)
+- [x] Grafana dashboards as code (markets, real time, pipeline health)
 - [ ] Spark: price reaction to inventory surprises and positioning
 - [ ] Alerting on failed runs (Telegram)
 - [ ] Live market data feed for the streaming path
