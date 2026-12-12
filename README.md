@@ -4,7 +4,7 @@
 
 End-to-end data platform for commodity futures (energy, metals, grains, softs), with a **daily batch pipeline** orchestrated by Airflow and a **real-time streaming path** through Kafka into ClickHouse.
 
-**Stack:** Python · SQL · PostgreSQL · Apache Airflow · Apache Kafka · ClickHouse · S3 / Parquet · Docker · pytest · GitHub Actions
+**Stack:** Python · SQL · PostgreSQL · Apache Airflow · Apache Spark · Apache Kafka · ClickHouse · S3 / Parquet · Docker · pytest · GitHub Actions
 
 ## Architecture
 
@@ -39,6 +39,18 @@ flowchart LR
 
 **Data model** (`sql/init/01_warehouse.sql`): `dim_commodity` (one row per commodity) and `fact_daily_price` (grain: one close per commodity per trading day, composite primary key), plus a `v_daily_price` view computing daily returns with a window function.
 
+## Spark analytics (gold layer)
+
+`src/backfill.py` loads several years of history through the same extract / transform / load functions as the DAG. `src/spark_analytics.py` (PySpark) then reads every staging partition of the lake and builds the mart:
+
+| Output | Content |
+| --- | --- |
+| `mart/daily_metrics` | Daily and log returns, 20-day annualised volatility, 50-day moving average, drawdown from peak; partitioned by ticker |
+| `mart/monthly_summary` | Monthly OHLC candles (`min_by` / `max_by`), volume, monthly return |
+| `mart/return_correlations` | Correlation of daily returns for every commodity pair over the last year (self-join on date) |
+
+Overlapping daily ingestions are de-duplicated with a window function (latest `ingest_date` wins). Run it with `docker compose run --rm spark`; it reads and writes S3 through the `s3a://` connector.
+
 ## Streaming
 
 - `src/stream_producer.py` publishes a tick per commodity every 0.5 s to the `commodity_ticks` topic, keyed by ticker so each commodity stays ordered within its partition (`acks=all`, idempotent producer). Prices are simulated with a random walk starting from the last close in PostgreSQL.
@@ -66,6 +78,7 @@ pip install -r requirements.txt
 
 - **Batch:** open http://localhost:8080, enable `commodity_prices_daily`, trigger a run.
 - **Streaming:** run `python src/stream_producer.py` and `python src/stream_consumer.py` in two terminals, then query ClickHouse at http://localhost:8123/play.
+- **History + Spark:** `docker compose exec airflow python /opt/airflow/src/backfill.py --years 5`, then `docker compose run --rm spark`.
 - **Warehouse:** `docker compose exec postgres psql -U warehouse -d warehouse -c "SELECT * FROM v_daily_price ORDER BY trade_date DESC LIMIT 10;"`
 
 ## Tests and CI
@@ -74,11 +87,12 @@ pip install -r requirements.txt
 pytest -v      # unit tests; integration tests run when TEST_WAREHOUSE_DSN points at a test database
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on every push: ruff lint, unit tests, S3 tests against an in-memory S3 server (moto), integration tests of the load against a throw-away PostgreSQL, and validation of `docker-compose.yml`.
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push: ruff lint, unit tests, Spark tests on a local session, S3 tests against an in-memory S3 server (moto), integration tests of the load against a throw-away PostgreSQL, and validation of `docker-compose.yml`.
 
 ## Roadmap
 
 - [x] Raw and staging zones on S3 (SeaweedFS locally), Parquet instead of CSV
+- [x] Spark analytics on the full history (gold layer)
 - [ ] Alerting on failed runs (Telegram)
 - [ ] Live market data feed for the streaming path
 - [ ] Deployment on AWS / Kubernetes
