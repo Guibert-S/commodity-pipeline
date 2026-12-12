@@ -8,3 +8,4 @@ moto[server]
 psycopg[binary]
 confluent-kafka
 clickhouse-connect
+matplotlib

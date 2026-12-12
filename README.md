@@ -59,6 +59,17 @@ Schema changes on an existing warehouse go through idempotent SQL migrations (`s
 
 Overlapping daily ingestions are de-duplicated with a window function (latest `ingest_date` wins). Run it with `docker compose run --rm spark`; it reads and writes S3 through the `s3a://` connector.
 
+## Do fundamentals move prices? (Spark study)
+
+`src/spark_fundamentals.py` runs after the gold layer and answers two questions a commodity desk asks every week:
+
+- **Inventory surprises (EIA).** The market reacts to the *surprise*, not the level: weekly change minus the average change of the same ISO week over the previous 5 years (stocks build and draw with the seasons). Each report is matched with the futures return of its release day (Wednesday for petroleum, Thursday for gas, next trading day on holidays). Output: correlation, slope, hit ratio, and average return by quintile of surprise.
+- **Speculative positioning (CFTC).** COT index = managed-money net position scaled between its 3-year low (0) and high (1). Forward 4-week returns are compared after extreme long (>= 0.9), neutral and extreme short (<= 0.1) weeks, the classic contrarian reading.
+
+Results land in `mart/fundamentals/`; `src/report_fundamentals.py` draws the charts below. Unit tests plant a known signal in synthetic data and check that the study finds it. Caveats: in-sample, no costs, daily closes.
+
+<!-- results: paste docs/analysis/summary.md here after running the study on real data -->
+
 ## Streaming
 
 - `src/stream_producer.py` publishes a tick per commodity every 0.5 s to the `commodity_ticks` topic, keyed by ticker so each commodity stays ordered within its partition (`acks=all`, idempotent producer). Prices are simulated with a random walk starting from the last close in PostgreSQL.
@@ -146,6 +157,14 @@ Open http://localhost:8080, switch on `commodity_prices_daily` and `commodity_fu
 docker compose run --rm spark   # first run downloads the S3 connector (a few hundred MB, cached)
 ```
 
+Then turn the fundamentals study into charts for this README (from your venv, the lake is on localhost:8333):
+
+```powershell
+$env:DATA_LAKE_PATH="s3://commodity-lake"; $env:S3_ENDPOINT_URL="http://localhost:8333"
+$env:AWS_ACCESS_KEY_ID="local"; $env:AWS_SECRET_ACCESS_KEY="local"
+python src/report_fundamentals.py   # -> docs/analysis/*.png and docs/analysis/summary.md
+```
+
 ### 7. Start the real-time stream
 
 From the project folder on your machine, in two terminals:
@@ -204,7 +223,6 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push: ruff lint, unit 
 - [x] EIA weekly inventories (crude, products, natural gas storage)
 - [x] Grafana dashboards as code (markets, real time, pipeline health)
 - [x] Alerting to Telegram (data freshness, quality, failed DAG runs)
-- [ ] Spark: price reaction to inventory surprises and positioning
-- [ ] Alerting on failed runs (Telegram)
+- [x] Spark: price reaction to inventory surprises and positioning
 - [ ] Live market data feed for the streaming path
 - [ ] Deployment on AWS / Kubernetes

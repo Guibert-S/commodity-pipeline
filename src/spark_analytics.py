@@ -9,6 +9,7 @@ Reads every staging partition of the lake (years of history), and builds the
   mart/monthly_summary     monthly OHLC candles, volume and monthly return
   mart/return_correlations correlation of daily returns between every pair of
                            commodities over the last year
+  mart/fundamentals/...    inventory surprises and positioning vs prices (spark_fundamentals.py)
 
 Why Spark? The same code runs on a laptop (local[*]) and on a cluster of 100
 machines (EMR, Databricks, Kubernetes): Spark splits the data into partitions and
@@ -24,6 +25,8 @@ import os
 
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
+
+import spark_fundamentals
 
 log = logging.getLogger(__name__)
 
@@ -141,6 +144,9 @@ def run(spark: SparkSession, lake: str) -> None:
     correlations = return_correlations(metrics)
     correlations.write.mode("overwrite").parquet(f"{lake}/mart/return_correlations")
     correlations.show(10, truncate=False)
+
+    # Lesson 17: do inventories and positioning move prices?
+    spark_fundamentals.run(spark, lake, metrics)
 
 
 if __name__ == "__main__":

@@ -85,8 +85,8 @@ ON CONFLICT (series_id, week_ending) DO UPDATE SET value = EXCLUDED.value, loade
 
 
 def get_series(conn: psycopg.Connection) -> pd.DataFrame:
-    rows = conn.execute("SELECT series_id, route FROM dim_eia_series ORDER BY series_id").fetchall()
-    return pd.DataFrame(rows, columns=["series_id", "route"])
+    rows = conn.execute("SELECT series_id, route, ticker FROM dim_eia_series ORDER BY series_id").fetchall()
+    return pd.DataFrame(rows, columns=["series_id", "route", "ticker"])
 
 
 def upsert_eia(conn: psycopg.Connection, df: pd.DataFrame) -> int:
@@ -106,9 +106,11 @@ def upsert_eia(conn: psycopg.Connection, df: pd.DataFrame) -> int:
 
 def run(conn: psycopg.Connection, weeks: int, data_lake: str, today: date | None = None) -> int:
     today = today or date.today()
-    raw = fetch_all(get_series(conn), today - timedelta(weeks=weeks))
+    series = get_series(conn)
+    raw = fetch_all(series, today - timedelta(weeks=weeks))
     storage.write_parquet(raw, storage.join(data_lake, "raw", "eia", f"ingest_date={today}", "eia.parquet"))
     clean = clean_eia(raw)
+    clean["ticker"] = clean["series_id"].map(dict(zip(series["series_id"], series["ticker"])))
     storage.write_parquet(clean, storage.join(data_lake, "staging", "eia", f"ingest_date={today}", "eia.parquet"))
     return upsert_eia(conn, clean)
 

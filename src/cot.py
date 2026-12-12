@@ -108,9 +108,10 @@ ON CONFLICT (commodity_id, report_date) DO UPDATE SET
 """
 
 
-def get_cftc_codes(conn: psycopg.Connection) -> list[str]:
-    rows = conn.execute("SELECT cftc_code FROM dim_commodity WHERE cftc_code IS NOT NULL ORDER BY 1").fetchall()
-    return [r[0] for r in rows]
+def get_code_map(conn: psycopg.Connection) -> dict[str, str]:
+    """CFTC code -> our ticker, from the dimension table."""
+    rows = conn.execute("SELECT cftc_code, ticker FROM dim_commodity WHERE cftc_code IS NOT NULL").fetchall()
+    return dict(rows)
 
 
 def upsert_cot(conn: psycopg.Connection, df: pd.DataFrame) -> int:
@@ -134,9 +135,12 @@ def upsert_cot(conn: psycopg.Connection, df: pd.DataFrame) -> int:
 def run(conn: psycopg.Connection, weeks: int, data_lake: str, today: date | None = None) -> int:
     """Extract -> raw -> transform -> staging -> load, for the last `weeks` weeks."""
     today = today or date.today()
-    raw = fetch_cot(get_cftc_codes(conn), today - timedelta(weeks=weeks))
+    code_map = get_code_map(conn)
+    raw = fetch_cot(sorted(code_map), today - timedelta(weeks=weeks))
     save_raw(raw, data_lake, today)
     clean = clean_cot(raw)
+    # the ticker travels with the data: Spark can join positions and prices from the lake alone
+    clean["ticker"] = clean["cftc_code"].map(code_map)
     storage.write_parquet(clean, storage.join(data_lake, "staging", "cot", f"ingest_date={today}", "cot.parquet"))
     return upsert_cot(conn, clean)
 
