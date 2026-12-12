@@ -88,19 +88,103 @@ The CI runs every PostgreSQL query of the dashboards against the test warehouse,
 
 ## Run it locally
 
-Requirements: Docker Desktop, Python 3.11+, a free EIA API key (copy `.env.example` to `.env` and fill it in).
+Requirements: Docker Desktop (about 6 GB of free disk for all images), Python 3.11+, Git, and a free EIA API key from https://www.eia.gov/opendata/.
+
+### Services and ports
+
+| Service | URL / port | Credentials | Role |
+| --- | --- | --- | --- |
+| Airflow | http://localhost:8080 | none (local dev) | Orchestration: daily prices, weekly fundamentals |
+| Grafana | http://localhost:3000 | admin / admin | Dashboards |
+| PostgreSQL | localhost:5432 | warehouse / warehouse | Warehouse (star schema) + Airflow metadata |
+| ClickHouse | http://localhost:8123/play | warehouse / warehouse | Real-time ticks |
+| Kafka | localhost:29092 | none | Tick stream |
+| SeaweedFS (S3) | http://localhost:8333 | any key | Data lake: raw, staging, mart |
+| Spark | run on demand | | Analytics on the full history |
+
+### 1. Get the code and configure the secret
 
 ```bash
-docker compose up -d --build          # PostgreSQL, Airflow, Kafka, ClickHouse, SeaweedFS (S3)
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+git clone https://github.com/Guibert-S/commodity-pipeline.git
+cd commodity-pipeline
+cp .env.example .env            # Windows: copy .env.example .env
+# edit .env and set EIA_API_KEY=<your key>
 ```
 
-- **Batch:** open http://localhost:8080, enable `commodity_prices_daily`, trigger a run.
-- **Streaming:** run `python src/stream_producer.py` and `python src/stream_consumer.py` in two terminals, then query ClickHouse at http://localhost:8123/play.
-- **History + Spark:** `docker compose exec airflow python /opt/airflow/src/backfill.py --years 5`, then `docker compose run --rm spark`.
-- **Dashboards:** http://localhost:3000 (admin / admin).
-- **Warehouse:** `docker compose exec postgres psql -U warehouse -d warehouse -c "SELECT * FROM v_daily_price ORDER BY trade_date DESC LIMIT 10;"`
+### 2. Start the platform
+
+```bash
+docker compose up -d --build    # first start: several minutes (images, Airflow build, Grafana plugin)
+docker compose ps               # every service should be "running"
+```
+
+### 3. Bring the warehouse schema up to date
+
+```bash
+docker compose exec airflow python /opt/airflow/src/migrate.py
+```
+
+Fresh databases get the base schema from `sql/init/`; the migrations add the CFTC and EIA tables. They are idempotent and also run at the start of the weekly DAG.
+
+### 4. Load the history (once)
+
+```bash
+docker compose exec airflow python /opt/airflow/src/backfill.py --years 5   # prices
+docker compose exec airflow python /opt/airflow/src/cot.py --weeks 260      # CFTC positioning
+docker compose exec airflow python /opt/airflow/src/eia.py --weeks 260      # EIA inventories
+```
+
+### 5. Turn on the daily and weekly pipelines
+
+Open http://localhost:8080, switch on `commodity_prices_daily` and `commodity_fundamentals_weekly`, and trigger each once (play button). They then run on their schedule (Mon-Fri 22:30 UTC, Fri 23:00 UTC).
+
+### 6. Run the Spark analytics
+
+```bash
+docker compose run --rm spark   # first run downloads the S3 connector (a few hundred MB, cached)
+```
+
+### 7. Start the real-time stream
+
+From the project folder on your machine, in two terminals:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate       # Windows: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python src/stream_producer.py   # terminal 1: publishes ticks to Kafka
+python src/stream_consumer.py   # terminal 2: writes them to ClickHouse
+```
+
+### 8. Explore
+
+- Dashboards: http://localhost:3000 (Commodity markets, Real-time ticks, Pipeline health).
+- Warehouse in SQL:
+
+```bash
+docker compose exec postgres psql -U warehouse -d warehouse -c "SELECT * FROM v_daily_price ORDER BY trade_date DESC LIMIT 10;"
+docker compose exec postgres psql -U warehouse -d warehouse -c "SELECT * FROM v_cot_net WHERE ticker = 'CL=F' ORDER BY report_date DESC LIMIT 5;"
+docker compose exec postgres psql -U warehouse -d warehouse -c "SELECT * FROM v_eia_inventory WHERE series_id = 'WCESTUS1' ORDER BY week_ending DESC LIMIT 5;"
+```
+
+- Ticks in ClickHouse: queries in `clickhouse/queries.sql`, to paste in http://localhost:8123/play.
+
+### Stop and reset
+
+```bash
+docker compose down             # stop, keep the data
+docker compose down -v          # stop and delete all data (databases, lake, caches)
+```
+
+### Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| A service is not running | `docker compose logs <service>` (airflow, kafka, clickhouse, seaweedfs, grafana) |
+| A DAG task is red | Airflow UI > task > Logs |
+| EIA task fails with "EIA_API_KEY is not set" | `.env` exists in the project root, then `docker compose up -d` again |
+| Grafana panel shows "relation does not exist" | Run step 3 (migrations) |
+| Real-time dashboard is empty | Producer and consumer of step 7 are running |
 
 ## Tests and CI
 
