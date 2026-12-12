@@ -1,2 +1,4 @@
 yfinance
 psycopg[binary]
+pyarrow
+s3fs

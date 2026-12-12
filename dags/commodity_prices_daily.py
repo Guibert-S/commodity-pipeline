@@ -13,11 +13,10 @@ task's return value to the next one creates the dependency.
 
 """
 
+import logging
 import os
 from datetime import timedelta
-from pathlib import Path
 
-import pandas as pd
 import pendulum
 import psycopg
 from airflow.sdk import dag, get_current_context, task
@@ -25,10 +24,12 @@ from airflow.sdk import dag, get_current_context, task
 import extract
 import load
 import quality
+import storage
 import transform
 
 DSN = os.environ["WAREHOUSE_DSN"]                     # set in docker-compose.yml
-DATA_LAKE = Path(os.environ.get("DATA_LAKE_PATH", "/opt/airflow/data"))
+DATA_LAKE = storage.data_lake()                       # "s3://commodity-lake" in docker-compose
+log = logging.getLogger(__name__)
 
 # Re-download the last 10 days at every run: weekends, holidays, source corrections
 # and missed runs are covered. Safe only because the load is idempotent (upsert).
@@ -64,18 +65,22 @@ def commodity_prices_daily():
         run_date = (context.get("logical_date") or pendulum.now("UTC")).date()
 
         df = extract.fetch_prices(tickers, run_date - timedelta(days=LOOKBACK_DAYS), run_date + timedelta(days=1))
-        raw_path = extract.save_raw(df, DATA_LAKE, run_date)
         # We return the FILE PATH, not the DataFrame: return values travel between tasks
         # through "XCom", stored in Airflow's database. Fine for a string, not for data.
-        return str(raw_path)
+        return extract.save_raw(df, DATA_LAKE, run_date)
 
     @task
     def transform_prices(raw_path: str) -> str:
-        return str(transform.transform_file(Path(raw_path), DATA_LAKE))
+        staging_path = transform.transform_file(raw_path, DATA_LAKE)
+        # Non-blocking check (lesson 9): log suspicious rows, don't stop the run
+        for row in quality.find_ohlc_anomalies(storage.read_parquet(staging_path)).itertuples():
+            log.warning("OHLC anomaly: %s %s close=%s outside [%s, %s]",
+                        row.ticker, row.trade_date, row.close, row.low, row.high)
+        return staging_path
 
     @task
     def load_prices(staging_path: str) -> int:
-        df = pd.read_csv(staging_path)
+        df = storage.read_parquet(staging_path)
         with psycopg.connect(DSN) as conn:
             return load.upsert_prices(conn, df)
 

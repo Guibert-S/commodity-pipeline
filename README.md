@@ -4,7 +4,7 @@
 
 End-to-end data platform for commodity futures (energy, metals, grains, softs), with a **daily batch pipeline** orchestrated by Airflow and a **real-time streaming path** through Kafka into ClickHouse.
 
-**Stack:** Python · SQL · PostgreSQL · Apache Airflow · Apache Kafka · ClickHouse · Docker · pytest · GitHub Actions
+**Stack:** Python · SQL · PostgreSQL · Apache Airflow · Apache Kafka · ClickHouse · S3 / Parquet · Docker · pytest · GitHub Actions
 
 ## Architecture
 
@@ -12,9 +12,9 @@ End-to-end data platform for commodity futures (energy, metals, grains, softs), 
 flowchart LR
     subgraph Batch["Daily batch (Airflow, Mon-Fri 22:30 UTC)"]
         Y[Yahoo Finance] --> E[extract]
-        E --> R[(raw zone<br/>CSV by ingest_date)]
+        E --> R[(S3 raw zone<br/>Parquet by ingest_date)]
         R --> T[transform]
-        T --> S[(staging zone)]
+        T --> S[(S3 staging zone)]
         S --> L[load: upsert]
         L --> P[(PostgreSQL<br/>star schema)]
         P --> Q[quality checks]
@@ -30,10 +30,11 @@ flowchart LR
 
 | Step | Module | What it does |
 | --- | --- | --- |
-| Extract | `src/extract.py` | Downloads daily OHLCV prices per ticker; one failing ticker never stops the others; stores the payload untouched in a date-partitioned raw zone |
+| Extract | `src/extract.py` | Downloads daily OHLCV prices per ticker; one failing ticker never stops the others; stores the payload untouched as Parquet in a date-partitioned raw zone |
 | Transform | `src/transform.py` | Renames and types columns, keeps the exchange trading date (no timezone shift), rounds float noise, drops rows without a close, de-duplicates |
 | Load | `src/load.py` | Bulk-inserts into a temporary table, then one set-based `INSERT ... ON CONFLICT DO UPDATE`, all in one transaction |
 | Quality | `src/quality.py` | Blocking SQL checks (stale tickers, extreme moves, future dates, negative volumes) and non-blocking OHLC consistency warnings |
+| Storage | `src/storage.py` | One API for the data lake: a local folder or an S3 bucket (SeaweedFS locally, AWS S3 in the cloud) chosen by configuration only |
 | Orchestration | `dags/commodity_prices_daily.py` | Airflow DAG: `get_tickers → extract → transform → load → quality_checks`, retries, no catchup |
 
 **Data model** (`sql/init/01_warehouse.sql`): `dim_commodity` (one row per commodity) and `fact_daily_price` (grain: one close per commodity per trading day, composite primary key), plus a `v_daily_price` view computing daily returns with a window function.
@@ -49,6 +50,7 @@ flowchart LR
 - **Idempotent loads.** The composite key `(commodity_id, trade_date)` plus an upsert means any run, retry or backfill can be replayed without duplicates.
 - **10-day lookback window.** Each run re-fetches the last 10 days, so weekends, holidays, late corrections and missed runs heal automatically.
 - **Raw zone kept untouched.** Bugs in the transform can be fixed and history reprocessed without calling the source again.
+- **S3 data lake in Parquet.** Columnar, typed and compressed files, Hive-style partitions (`ingest_date=`); the same code runs on a local S3 server and on AWS.
 - **Logic separated from orchestration.** The DAG only wires tasks; all logic lives in plain, unit-tested Python modules.
 - **Fail loudly on bad data.** Quality checks fail the run instead of letting wrong numbers reach users. A real example caught in Yahoo data: cocoa closing above the session high.
 
@@ -57,7 +59,7 @@ flowchart LR
 Requirements: Docker Desktop, Python 3.11+.
 
 ```bash
-docker compose up -d --build          # PostgreSQL, Airflow, Kafka, ClickHouse
+docker compose up -d --build          # PostgreSQL, Airflow, Kafka, ClickHouse, SeaweedFS (S3)
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
@@ -72,11 +74,11 @@ pip install -r requirements.txt
 pytest -v      # unit tests; integration tests run when TEST_WAREHOUSE_DSN points at a test database
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on every push: ruff lint, unit tests, integration tests of the load against a throw-away PostgreSQL, and validation of `docker-compose.yml`.
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push: ruff lint, unit tests, S3 tests against an in-memory S3 server (moto), integration tests of the load against a throw-away PostgreSQL, and validation of `docker-compose.yml`.
 
 ## Roadmap
 
-- [ ] Raw and staging zones on S3 (MinIO locally), Parquet instead of CSV
+- [x] Raw and staging zones on S3 (SeaweedFS locally), Parquet instead of CSV
 - [ ] Alerting on failed runs (Telegram)
 - [ ] Live market data feed for the streaming path
 - [ ] Deployment on AWS / Kubernetes
