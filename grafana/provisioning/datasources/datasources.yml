@@ -1,0 +1,29 @@
+# Lesson 15 - Grafana data sources, created automatically at startup ("provisioning").
+# Nothing is clicked by hand: the configuration lives in Git, like the code.
+apiVersion: 1
+
+datasources:
+  - name: Warehouse (PostgreSQL)
+    uid: warehouse                       # fixed id, referenced by the dashboard JSON files
+    type: grafana-postgresql-datasource
+    url: postgres:5432                   # service name inside the Docker network
+    user: warehouse
+    secureJsonData:
+      password: warehouse
+    jsonData:
+      database: warehouse
+      sslmode: disable
+      postgresVersion: 1600
+    isDefault: true
+
+  - name: Ticks (ClickHouse)
+    uid: clickhouse
+    type: grafana-clickhouse-datasource  # plugin installed by GF_PLUGINS_PREINSTALL
+    jsonData:
+      host: clickhouse
+      port: 8123
+      protocol: http
+      username: warehouse
+      defaultDatabase: market
+    secureJsonData:
+      password: warehouse

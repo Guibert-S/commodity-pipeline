@@ -137,8 +137,34 @@ services:
       --conf spark.jars.ivy=/tmp/.ivy2
       /opt/project/src/spark_analytics.py
 
+  # ---------------------------------------------------------------------------
+  # Lesson 15 - Grafana dashboards: http://localhost:3000 (admin / admin)
+  # Data sources and dashboards are provisioned from files in ./grafana (in Git).
+  # ---------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:13.3.1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_started
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"           # local dev: dashboards visible without logging in
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_PLUGINS_PREINSTALL: grafana-clickhouse-datasource   # downloaded at first start
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/markets.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning   # data sources + dashboard provider
+      - ./grafana/dashboards:/var/lib/grafana/dashboards   # the dashboards, as JSON
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+
 volumes:
   postgres_data:
+  grafana_data:
   spark_ivy:
   seaweedfs_data:
   clickhouse_data:

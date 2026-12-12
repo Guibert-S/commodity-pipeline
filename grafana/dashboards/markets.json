@@ -1,0 +1,452 @@
+{
+  "uid": "commodity-markets",
+  "title": "Commodity markets",
+  "tags": [
+    "commodities",
+    "markets"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "",
+  "time": {
+    "from": "now-2y",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "ticker",
+        "label": "Commodity",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "warehouse"
+        },
+        "query": "SELECT ticker FROM dim_commodity ORDER BY ticker",
+        "definition": "SELECT ticker FROM dim_commodity ORDER BY ticker",
+        "refresh": 1,
+        "current": {
+          "text": "CL=F",
+          "value": "CL=F"
+        },
+        "includeAll": false,
+        "multi": false,
+        "sort": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Last close ($ticker)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "warehouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "warehouse"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT f.close AS \"close\"\nFROM fact_daily_price f JOIN dim_commodity d USING (commodity_id)\nWHERE d.ticker = '$ticker'\nORDER BY f.trade_date DESC LIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Daily return",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "warehouse"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "warehouse"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT daily_return AS \"return\"\nFROM v_daily_price WHERE ticker = '$ticker' AND daily_return IS NOT NULL\nORDER BY trade_date DESC LIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "20-day annualised volatility",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "warehouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "warehouse"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH r AS (\n  SELECT trade_date, ln(close / LAG(close) OVER (ORDER BY trade_date)) AS lr\n  FROM v_daily_price WHERE ticker = '$ticker' AND close > 0\n)\nSELECT stddev(lr) * sqrt(252) AS \"vol\"\nFROM (SELECT lr FROM r WHERE lr IS NOT NULL ORDER BY trade_date DESC LIMIT 20) last20"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Managed money net (% of OI)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "warehouse"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "warehouse"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT mm_net_pct_oi / 100.0 AS \"net\"\nFROM v_cot_net WHERE ticker = '$ticker'\nORDER BY report_date DESC LIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Net position of hedge funds and CTAs (long - short) as a share of open interest. CFTC, weekly."
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Close price - $ticker",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "warehouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 16,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "warehouse"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT trade_date::timestamp AS \"time\", close AS \"$ticker\"\nFROM v_daily_price\nWHERE ticker = '$ticker' AND $__timeFilter(trade_date)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "20-day annualised volatility - $ticker",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "warehouse"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 4,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "warehouse"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "WITH r AS (\n  SELECT trade_date, ln(close / LAG(close) OVER (ORDER BY trade_date)) AS lr\n  FROM v_daily_price WHERE ticker = '$ticker' AND close > 0\n), v AS (\n  SELECT trade_date, stddev(lr) OVER (ORDER BY trade_date ROWS BETWEEN 19 PRECEDING AND CURRENT ROW) * sqrt(252) AS vol,\n         count(lr) OVER (ORDER BY trade_date ROWS BETWEEN 19 PRECEDING AND CURRENT ROW) AS n\n  FROM r\n)\nSELECT trade_date::timestamp AS \"time\", vol AS \"volatility\"\nFROM v WHERE n = 20 AND $__timeFilter(trade_date)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Performance of all commodities",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "warehouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "warehouse"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH last AS (\n  SELECT ticker, name, max(trade_date) AS d FROM v_daily_price GROUP BY ticker, name\n), px AS (\n  SELECT v.ticker, v.trade_date, v.close FROM v_daily_price v\n)\nSELECT l.ticker AS \"Ticker\", l.name AS \"Commodity\", l.d AS \"Last date\",\n       (SELECT close FROM px WHERE px.ticker = l.ticker AND px.trade_date = l.d) AS \"Close\",\n       (SELECT close FROM px WHERE px.ticker = l.ticker AND px.trade_date = l.d)\n         / NULLIF((SELECT close FROM px WHERE px.ticker = l.ticker AND px.trade_date <= l.d - 7\n                   ORDER BY trade_date DESC LIMIT 1), 0) - 1 AS \"1 week\",\n       (SELECT close FROM px WHERE px.ticker = l.ticker AND px.trade_date = l.d)\n         / NULLIF((SELECT close FROM px WHERE px.ticker = l.ticker AND px.trade_date <= l.d - 30\n                   ORDER BY trade_date DESC LIMIT 1), 0) - 1 AS \"1 month\",\n       (SELECT close FROM px WHERE px.ticker = l.ticker AND px.trade_date = l.d)\n         / NULLIF((SELECT close FROM px WHERE px.ticker = l.ticker AND px.trade_date <= l.d - 365\n                   ORDER BY trade_date DESC LIMIT 1), 0) - 1 AS \"1 year\"\nFROM last l ORDER BY \"1 month\" DESC NULLS LAST"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "1 .*"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "green",
+                      "value": 0
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Speculators: managed money net position - $ticker",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "warehouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "warehouse"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT report_date::timestamp AS \"time\", mm_net AS \"managed money net\", producers_net AS \"producers net\"\nFROM v_cot_net\nWHERE ticker = '$ticker' AND $__timeFilter(report_date)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "CFTC Commitments of Traders, disaggregated futures only. Contracts, weekly (positions as of Tuesday)."
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "US commercial crude stocks vs 5-year average (EIA)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "warehouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "warehouse"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT week_ending::timestamp AS \"time\", value / 1000 AS \"crude stocks\", value_5y_avg / 1000 AS \"5-year average\"\nFROM v_eia_inventory\nWHERE series_id = 'WCESTUS1' AND $__timeFilter(week_ending)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Million barrels, excluding the Strategic Petroleum Reserve. EIA Weekly Petroleum Status Report."
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "US natural gas in storage vs 5-year average (EIA)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "warehouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 22,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "warehouse"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT week_ending::timestamp AS \"time\", value AS \"gas in storage\", value_5y_avg AS \"5-year average\"\nFROM v_eia_inventory\nWHERE series_id = 'NW2_EPG0_SWO_R48_BCF' AND $__timeFilter(week_ending)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Lower 48 working gas in underground storage, Bcf. EIA Weekly Natural Gas Storage Report."
+    }
+  ],
+  "annotations": {
+    "list": []
+  }
+}
