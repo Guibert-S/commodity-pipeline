@@ -46,9 +46,12 @@ services:
       AWS_REQUEST_CHECKSUM_CALCULATION: when_required
       AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
       PYTHONPATH: /opt/airflow/src                # so the DAG can "import extract, transform, load"
+      MIGRATIONS_DIR: /opt/airflow/sql/migrations
+      EIA_API_KEY: ${EIA_API_KEY:-}               # read from the .env file (never committed)
     volumes:
       - ./dags:/opt/airflow/dags                  # edit a DAG on your PC -> Airflow sees it
       - ./src:/opt/airflow/src                    # your extract / transform / load modules
+      - ./sql/migrations:/opt/airflow/sql/migrations   # lesson 14: schema migrations
     ports:
       - "8080:8080"
 

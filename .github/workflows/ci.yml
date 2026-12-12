@@ -52,7 +52,9 @@ jobs:
         run: ruff check src tests dags
 
       - name: Create the warehouse schema
-        run: psql "$TEST_WAREHOUSE_DSN" -v ON_ERROR_STOP=1 -f sql/init/01_warehouse.sql
+        run: |
+          psql "$TEST_WAREHOUSE_DSN" -v ON_ERROR_STOP=1 -f sql/init/01_warehouse.sql
+          WAREHOUSE_DSN="$TEST_WAREHOUSE_DSN" python src/migrate.py
 
       - name: Run all tests (unit + integration)
         run: pytest -v

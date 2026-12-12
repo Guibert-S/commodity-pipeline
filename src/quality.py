@@ -74,6 +74,29 @@ CHECKS = [
 ]
 
 
+# Lesson 14 - checks for the weekly CFTC positions (run by the weekly DAG)
+COT_CHECKS = [
+    Check(
+        name="stale_cot",
+        description="Every commodity with a CFTC code must have a report in the last 10 days "
+                    "(reports are weekly; 10 days tolerates one public holiday)",
+        sql="""
+            SELECT count(*) FROM dim_commodity d
+            WHERE d.cftc_code IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM fact_cot_positions c
+                WHERE c.commodity_id = d.commodity_id AND c.report_date >= current_date - 10
+            )
+        """,
+    ),
+    Check(
+        name="positions_above_open_interest",
+        description="A category cannot hold more contracts on one side than the whole open interest",
+        sql="""
+            SELECT count(*) FROM fact_cot_positions
+            WHERE greatest(prod_long, prod_short, swap_long, swap_short, mm_long, mm_short) > open_interest
+        """,
+    ),
+]
 def run_checks(conn: psycopg.Connection, checks: list[Check] = CHECKS) -> dict[str, int]:
     """Run EVERY check (even after a failure, to report all problems at once)."""
     results = {}
