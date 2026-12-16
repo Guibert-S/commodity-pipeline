@@ -1,0 +1,4 @@
+# cp terraform.tfvars.example terraform.tfvars   (terraform.tfvars is gitignored)
+region           = "eu-central-1"
+environment      = "dev"
+lake_bucket_name = "commodity-lake-<your-initials>"   # bucket names are global: make it unique

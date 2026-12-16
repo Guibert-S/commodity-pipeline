@@ -1,0 +1,7 @@
+# Not sent to "docker build": faster builds, and secrets never reach an image
+.env
+.venv/
+data/
+.git/
+**/__pycache__/
+docs/

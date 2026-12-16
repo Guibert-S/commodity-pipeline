@@ -1,0 +1,27 @@
+# Lesson 18 - a Job runs once to completion (unlike a Deployment that runs forever).
+# Applies the schema migrations with the same image as Airflow. Re-run it after each release:
+#   kubectl -n commodity delete job warehouse-migrate --ignore-not-found
+#   kubectl apply -f k8s/migrate-job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: warehouse-migrate
+  namespace: commodity
+spec:
+  backoffLimit: 4                 # postgres may still be starting: retry a few times
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: commodity-airflow:local
+          imagePullPolicy: IfNotPresent
+          command: ["python", "/opt/airflow/src/migrate.py"]
+          env:
+            - name: WAREHOUSE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: warehouse-db
+                  key: dsn
+            - name: MIGRATIONS_DIR
+              value: /opt/airflow/sql/migrations

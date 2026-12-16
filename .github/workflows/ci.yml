@@ -61,3 +61,33 @@ jobs:
 
       - name: Check docker-compose.yml is valid
         run: docker compose config --quiet
+
+  # Lesson 18 - the infrastructure code is checked like the Python code
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Terraform format and validate (no AWS account needed)
+        working-directory: terraform
+        run: |
+          terraform fmt -check -recursive -diff
+          terraform init -backend=false -input=false
+          terraform validate
+
+      - name: Validate the Kubernetes manifests against the API schemas
+        run: |
+          docker run --rm -v "$PWD/k8s:/k8s" ghcr.io/yannh/kubeconform:latest \
+            -strict -summary /k8s/namespace.yaml /k8s/postgres.yaml /k8s/seaweedfs.yaml /k8s/migrate-job.yaml
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+
+      - name: Render the Airflow chart with our values (checks them against the chart schema)
+        run: |
+          helm repo add apache-airflow https://airflow.apache.org
+          helm template airflow apache-airflow/airflow -n commodity -f k8s/airflow-values.yaml > /tmp/airflow.yaml
+          docker run --rm -i ghcr.io/yannh/kubeconform:latest -strict -summary -ignore-missing-schemas < /tmp/airflow.yaml

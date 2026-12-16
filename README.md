@@ -70,6 +70,42 @@ Results land in `mart/fundamentals/`; `src/report_fundamentals.py` draws the cha
 
 <!-- results: paste docs/analysis/summary.md here after running the study on real data -->
 
+## Kubernetes and Terraform
+
+The same pipeline, deployed the way a production team would.
+
+**Kubernetes (`k8s/`)**: PostgreSQL as a StatefulSet with its own volume, SeaweedFS as the in-cluster S3, a Job for schema migrations, and Airflow from the official Helm chart with the **KubernetesExecutor** (one pod per task) and **git-sync** (DAGs pulled from `main`). Secrets are created with `kubectl`, never committed.
+
+```bash
+kind create cluster --name commodity --config k8s/kind-config.yaml
+kubectl apply -f k8s/namespace.yaml
+kubectl -n commodity create secret generic warehouse-db \
+  --from-literal=username=warehouse --from-literal=password=<pick-one> \
+  --from-literal=dsn=postgresql://warehouse:<pick-one>@postgres:5432/warehouse
+kubectl -n commodity create secret generic airflow-metadata \
+  --from-literal=connection=postgresql://warehouse:<pick-one>@postgres:5432/airflow
+kubectl -n commodity create secret generic pipeline-secrets \
+  --from-literal=eia_api_key=<your key> --from-literal=aws_access_key_id=local --from-literal=aws_secret_access_key=local
+kubectl -n commodity create configmap postgres-init --from-file=sql/init
+kubectl apply -k k8s/
+
+docker build -t commodity-airflow:local .
+kind load docker-image commodity-airflow:local --name commodity
+kubectl apply -f k8s/migrate-job.yaml
+helm repo add apache-airflow https://airflow.apache.org
+helm upgrade --install airflow apache-airflow/airflow -n commodity -f k8s/airflow-values.yaml
+kubectl -n commodity port-forward svc/airflow-api-server 8080:8080   # UI on localhost:8080
+```
+
+**Terraform (`terraform/`)**: the AWS side. Versioned, encrypted, non-public S3 data lake with lifecycle rules (raw zone to Infrequent Access after 30 days, old versions expired after 90), HTTPS-only bucket policy, an ECR repository with scan on push, and a least-privilege IAM role that can only read and write objects of this bucket.
+
+```bash
+cd terraform && cp terraform.tfvars.example terraform.tfvars
+terraform init && terraform plan     # apply only with an AWS account you pay for
+```
+
+CI checks `terraform fmt` / `validate`, validates the manifests with kubeconform, and renders the Helm chart with our values.
+
 ## Streaming
 
 - `src/stream_producer.py` publishes a tick per commodity every 0.5 s to the `commodity_ticks` topic, keyed by ticker so each commodity stays ordered within its partition (`acks=all`, idempotent producer). Prices are simulated with a random walk starting from the last close in PostgreSQL.
@@ -224,5 +260,6 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push: ruff lint, unit 
 - [x] Grafana dashboards as code (markets, real time, pipeline health)
 - [x] Alerting to Telegram (data freshness, quality, failed DAG runs)
 - [x] Spark: price reaction to inventory surprises and positioning
+- [x] Kubernetes (kind + Helm, KubernetesExecutor) and Terraform (S3, ECR, IAM)
 - [ ] Live market data feed for the streaming path
 - [ ] Deployment on AWS / Kubernetes

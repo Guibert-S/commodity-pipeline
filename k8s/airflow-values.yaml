@@ -1,0 +1,81 @@
+# Lesson 18 - Airflow on Kubernetes with the OFFICIAL Helm chart (apache-airflow/airflow).
+# Helm = package manager for Kubernetes: the chart holds dozens of manifests (scheduler,
+# API server, DAG processor, triggerer, RBAC...), this file only overrides what we need.
+#   helm repo add apache-airflow https://airflow.apache.org
+#   helm upgrade --install airflow apache-airflow/airflow -n commodity -f k8s/airflow-values.yaml
+#
+# Differences with docker-compose:
+#   - KubernetesExecutor: every task runs in its OWN pod, created on demand and deleted
+#     after. No idle workers, one task cannot crash another, resources per task.
+#   - DAGs are pulled from GitHub by a git-sync sidecar: merge a PR -> the DAG is live,
+#     no image rebuild. The pipeline code (src/) is baked into the image (Dockerfile).
+#   - Metadata DB = the "airflow" database of our own PostgreSQL (the chart's bundled
+#     PostgreSQL is turned off); its connection string comes from a Secret.
+
+airflowVersion: "3.4.1"
+defaultAirflowRepository: commodity-airflow     # our image: docker build -t commodity-airflow:local .
+defaultAirflowTag: local
+images:
+  airflow:
+    pullPolicy: IfNotPresent                    # kind: image loaded with "kind load docker-image"
+
+executor: KubernetesExecutor
+
+postgresql:
+  enabled: false
+data:
+  metadataSecretName: airflow-metadata          # key "connection": postgresql://user:pass@postgres:5432/airflow
+
+dags:
+  persistence:
+    enabled: false
+  gitSync:
+    enabled: true
+    repo: https://github.com/Guibert-S/commodity-pipeline.git
+    branch: main
+    subPath: dags
+    period: 60s
+
+# Environment of every Airflow container, task pods included
+env:
+  - name: PYTHONPATH
+    value: /opt/airflow/src
+  - name: MIGRATIONS_DIR
+    value: /opt/airflow/sql/migrations
+  - name: DATA_LAKE_PATH
+    value: s3://commodity-lake
+  - name: S3_ENDPOINT_URL                        # remove on AWS (real S3)
+    value: http://seaweedfs.commodity:8333
+  - name: AWS_DEFAULT_REGION
+    value: us-east-1
+  - name: AWS_REQUEST_CHECKSUM_CALCULATION
+    value: when_required
+  - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+    value: when_required
+  - name: AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS   # local cluster only: no login screen
+    value: "True"
+
+# Secrets -> environment variables (values live in the cluster, never in Git)
+secret:
+  - envName: WAREHOUSE_DSN
+    secretName: warehouse-db
+    secretKey: dsn
+  - envName: EIA_API_KEY
+    secretName: pipeline-secrets
+    secretKey: eia_api_key
+  - envName: AWS_ACCESS_KEY_ID                   # on EKS: IAM role for the service account instead
+    secretName: pipeline-secrets
+    secretKey: aws_access_key_id
+  - envName: AWS_SECRET_ACCESS_KEY
+    secretName: pipeline-secrets
+    secretKey: aws_secret_access_key
+
+config:
+  core:
+    load_examples: "False"
+
+# Small laptop cluster: keep the footprint low
+statsd:
+  enabled: false
+triggerer:
+  replicas: 1

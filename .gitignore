@@ -8,3 +8,9 @@ __pycache__/
 # personal files, not part of the portfolio
 CLAUDE.md
 publish.ps1
+
+# Terraform: local state and variables can hold account details
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars

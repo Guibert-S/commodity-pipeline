@@ -1,0 +1,7 @@
+# Lesson 18 - a local Kubernetes cluster in Docker (kind = "Kubernetes IN Docker").
+#   kind create cluster --name commodity --config k8s/kind-config.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker        # Airflow task pods are scheduled here (KubernetesExecutor)

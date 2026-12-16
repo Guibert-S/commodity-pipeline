@@ -1,0 +1,7 @@
+# kubectl apply -k k8s/   applies every manifest below in one command
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - seaweedfs.yaml

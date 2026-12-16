@@ -1,0 +1,80 @@
+# Lesson 18 - PostgreSQL on Kubernetes.
+# StatefulSet (not Deployment): a database needs a stable name and its OWN disk that
+# survives restarts. volumeClaimTemplates asks the cluster for that disk (PVC).
+# Credentials come from the Secret "warehouse-db" and init scripts from the ConfigMap
+# "postgres-init", both created with kubectl (see README): no password in Git.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: commodity
+spec:
+  selector:
+    app: postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: commodity
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: warehouse
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: warehouse-db
+                  key: username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: warehouse-db
+                  key: password
+            - name: PGDATA                        # sub-folder: the volume root holds "lost+found"
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:                         # no traffic until the database accepts connections
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\""]
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+      volumes:
+        - name: init
+          configMap:
+            name: postgres-init
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
